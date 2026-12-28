@@ -8,7 +8,13 @@ plugins {
 
 // ─────────────────────────────────────────────────────────────────────────
 // Exploit payload build: app/src/main/cpp/timer.c → jniLibs/arm64-v8a/libtimer.so
-// Exact verified flags preserved untouched.
+//
+// The CVE-2026-98260 binary ships inside the APK and is executed straight
+// from nativeLibraryDir (useLegacyPackaging keeps it uncompressed).  Building
+// it from Gradle keeps the payload in lockstep with the app: a plain
+// `./gradlew assembleDebug` always produces a fresh binary.  The flags are
+// exactly the ones the exploit was verified with; keep them in sync with any
+// manual build.
 // ─────────────────────────────────────────────────────────────────────────
 
 fun ndkHome(): String? {
@@ -99,16 +105,14 @@ android {
         applicationId = "com.roottimer.app"
         minSdk = 31
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2"
-
-        ndk {
-            abiFilters += "arm64-v8a"
-        }
-
-        resourceConfigurations += listOf("en", "ar", "ko")
+        versionCode = 2
+        versionName = "1.1"
     }
 
+    // Shared debug key: the repo ships the debug keystore so every build
+    // (CI artifact, local, anyone's machine) signs with the same
+    // identity and installs as an update over the previous one.  The
+    // standard debug credentials apply.
     signingConfigs {
         getByName("debug") {
             storeFile = rootProject.file("signing/debug.keystore")
@@ -136,12 +140,15 @@ android {
             }
         }
     }
-
     buildTypes {
         debug {
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
         release {
             isDebuggable = false
@@ -165,32 +172,11 @@ android {
     buildFeatures {
         aidl = true
         compose = true
-        buildConfig = false
     }
     packaging {
         jniLibs {
             useLegacyPackaging = true
         }
-        dex {
-            useLegacyPackaging = true
-        }
-        resources {
-            excludes += setOf(
-                "/META-INF/{AL2.0,LGPL2.1}",
-                "META-INF/*.kotlin_module",
-                "META-INF/*.version",
-                "META-INF/DEPENDENCIES",
-                "META-INF/LICENSE*",
-                "META-INF/NOTICE*",
-                "DebugProbesKt.bin",
-                "kotlin/**",
-                "**.proto",
-            )
-        }
-    }
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
     }
 }
 
@@ -204,8 +190,11 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
 // The payload must exist before anything packages jniLibs.
